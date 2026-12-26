@@ -13,7 +13,10 @@ public class Ponto {
     
     @Column(nullable = false, length = 50)
     private String nome;
-    
+
+    @Column(length = 14)
+    private String cnpj;
+
     @Column(nullable = false, length = 8)
     private String cep;
     
@@ -63,12 +66,27 @@ public class Ponto {
     @Column
     private Double longitude;
 
+    @Column(name = "geocodificacao_status", length = 20)
+    private String geocodificacaoStatus;
+
+    @Column(name = "geocodificacao_endereco_hash", length = 64)
+    private String geocodificacaoEnderecoHash;
+
+    @Column(name = "geocodificacao_tentativa_apos")
+    private LocalDateTime geocodificacaoTentativaApos;
+
+    @Column(name = "geocodificacao_execucao_id", length = 36)
+    private String geocodificacaoExecucaoId;
+
     // Getters e Setters
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     
     public String getNome() { return nome; }
     public void setNome(String nome) { this.nome = nome; }
+
+    public String getCnpj() { return cnpj; }
+    public void setCnpj(String cnpj) { this.cnpj = cnpj; }
     
     public String getCep() { return cep; }
     public void setCep(String cep) { this.cep = cep; }
@@ -117,4 +135,16 @@ public class Ponto {
 
     public Double getLongitude() { return longitude; }
     public void setLongitude(Double longitude) { this.longitude = longitude; }
+
+    public String getGeocodificacaoStatus() { return geocodificacaoStatus; }
+    public void setGeocodificacaoStatus(String geocodificacaoStatus) { this.geocodificacaoStatus = geocodificacaoStatus; }
+
+    public String getGeocodificacaoEnderecoHash() { return geocodificacaoEnderecoHash; }
+    public void setGeocodificacaoEnderecoHash(String geocodificacaoEnderecoHash) { this.geocodificacaoEnderecoHash = geocodificacaoEnderecoHash; }
+
+    public LocalDateTime getGeocodificacaoTentativaApos() { return geocodificacaoTentativaApos; }
+    public void setGeocodificacaoTentativaApos(LocalDateTime geocodificacaoTentativaApos) { this.geocodificacaoTentativaApos = geocodificacaoTentativaApos; }
+
+    public String getGeocodificacaoExecucaoId() { return geocodificacaoExecucaoId; }
+    public void setGeocodificacaoExecucaoId(String geocodificacaoExecucaoId) { this.geocodificacaoExecucaoId = geocodificacaoExecucaoId; }
 }

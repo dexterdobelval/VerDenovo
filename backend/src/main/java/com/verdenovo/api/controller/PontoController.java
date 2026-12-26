@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/pontos")
@@ -38,14 +39,15 @@ public class PontoController {
     }
 
     @PostMapping
-    public ResponseEntity<MessageResponse> criarPonto(@RequestBody Ponto ponto,
+    public ResponseEntity<PontoCriacaoResponse> criarPonto(@RequestBody Ponto ponto,
             org.springframework.security.core.Authentication authentication) {
         String emailLogado = authentication != null ? authentication.getName() : null;
         Ponto salvo = pontoService.criarPonto(ponto, emailLogado);
         boolean isAtivo = "ATIVO".equals(salvo.getStatusPonto());
-        return ResponseEntity.ok(new MessageResponse(
-            isAtivo ? "Ponto cadastrado e ativado com sucesso!" : "Ponto cadastrado com sucesso! Aguardando aprovação do administrador."
-        ));
+        return ResponseEntity.ok(new PontoCriacaoResponse(
+                isAtivo ? "Ponto cadastrado e ativado com sucesso!"
+                        : "Ponto cadastrado com sucesso! Aguardando aprovação do administrador.",
+                salvo.getId(), salvo.getLatitude(), salvo.getLongitude()));
     }
 
     @PutMapping("/{id}")
@@ -54,6 +56,26 @@ public class PontoController {
         String emailLogado = authentication != null ? authentication.getName() : null;
         pontoService.atualizarPonto(id, pontoAtualizado, emailLogado);
         return ResponseEntity.ok(new MessageResponse("Ponto atualizado com sucesso"));
+    }
+
+    @PostMapping("/{id}/regeocodificar")
+    public ResponseEntity<Ponto> regeocodificarPonto(@PathVariable Long id) {
+        return ResponseEntity.ok(pontoService.regeocodificarPonto(id));
+    }
+
+    @PostMapping("/regeocodificar/lote")
+    public ResponseEntity<Map<String, Object>> iniciarRegeocodificacaoEmLote() {
+        boolean iniciado = pontoService.iniciarRegeocodificacaoEmLote();
+        Map<String, Object> resposta = Map.of(
+                "iniciado", iniciado,
+                "status", pontoService.obterStatusRegeocodificacaoEmLote()
+        );
+        return ResponseEntity.accepted().body(resposta);
+    }
+
+    @GetMapping("/regeocodificar/lote/status")
+    public ResponseEntity<Map<String, Object>> statusRegeocodificacaoEmLote() {
+        return ResponseEntity.ok(pontoService.obterStatusRegeocodificacaoEmLote());
     }
 
     @GetMapping("/pendentes")
