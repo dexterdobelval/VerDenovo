@@ -4,33 +4,80 @@ import { Link } from 'react-router-dom';
 import { apiService } from '../services/api';
 import { useAuth } from '../contexts/useAuth';
 import Icon from '../components/Icon';
+import { buscarEnderecoPorCep, normalizarCep } from '../utils/cep';
+import { MATERIAIS_ACEITOS, materiaisSelecionadosParaTexto } from '../utils/materiais';
 
-async function buscarCep(cep, setValue) {
-  const cepLimpo = cep.replace(/\D/g, '');
-  if (cepLimpo.length !== 8 || !/^\d{8}$/.test(cepLimpo)) return;
-  try {
-    const url = `https://viacep.com.br/ws/${cepLimpo}/json/`;
-    const res = await fetch(url, { method: 'GET' });
-    if (!res.ok) return;
-    const data = await res.json();
-    if (data && !data.erro && typeof data.logradouro === 'string') {
-      setValue('logradouro', `${data.logradouro}, ${data.bairro || ''} - ${data.localidade || ''}/${data.uf || ''}`.trim());
-    }
-  } catch {
-    return;
-  }
+function normalizarCnpj(cnpj) {
+  return String(cnpj || '').replace(/\D/g, '');
 }
 
+function cnpjValido(cnpj) {
+  const digits = normalizarCnpj(cnpj);
+  if (digits.length !== 14 || /^(\d)\1{13}$/.test(digits)) return false;
+  const calcular = (base, pesos) => {
+    const soma = base.split('').reduce((total, digit, index) => total + Number(digit) * pesos[index], 0);
+    const resto = soma % 11;
+    return resto < 2 ? 0 : 11 - resto;
+  };
+  const primeiro = calcular(digits.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  const segundo = calcular(`${digits.slice(0, 12)}${primeiro}`, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  return digits === `${digits.slice(0, 12)}${primeiro}${segundo}`;
+}
+
+function formatarCnpj(cnpj) {
+  const digits = normalizarCnpj(cnpj).slice(0, 14);
+  return digits
+    .replace(/^(\d{2})(\d)/, '$1.$2')
+    .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d)/, '.$1/$2')
+    .replace(/(\d{4})(\d)/, '$1-$2');
+}
+
+
+
+
+
 const inputStyle = { border: '2px solid #e5e7eb', borderRadius: '12px', background: '#f9fafb' };
+
+function aplicarMascaraCep(valor) {
+  const digits = valor.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 5) return digits;
+  return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+}
+
+function aplicarMascaraHorario(valor) {
+  const digits = valor.replace(/\D/g, '').slice(0, 8);
+  if (digits.length === 0) return '';
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}:${digits.slice(2)}`;
+  if (digits.length <= 6) return `${digits.slice(0, 2)}:${digits.slice(2, 4)} às ${digits.slice(4)}`;
+  return `${digits.slice(0, 2)}:${digits.slice(2, 4)} às ${digits.slice(4, 6)}:${digits.slice(6)}`;
+}
+
+function aplicarMascaraTelefone(valor) {
+  const digits = valor.replace(/\D/g, '').slice(0, 11);
+  if (digits.length === 0) return '';
+  if (digits.length <= 2) return `(${digits}`;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+}
+
+
+
+
 
 function CadastrarPonto() {
   const { register, handleSubmit, reset, setValue, formState: { errors } } = useForm();
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState(false);
+  const [mensagemSucesso, setMensagemSucesso] = useState('');
   const [jaTemPonto, setJaTemPonto] = useState(false);
   const [pontoPendente, setPontoPendente] = useState(false);
   const [verificando, setVerificando] = useState(true);
+  const [buscandoCep, setBuscandoCep] = useState(false);
+  const [erroCep, setErroCep] = useState('');
   const { usuario } = useAuth();
 
   useEffect(() => {
@@ -57,19 +104,33 @@ function CadastrarPonto() {
       .finally(() => setVerificando(false));
   }, [usuario]);
 
+  const preencherEnderecoPorCep = async (cep) => {
+    const cepLimpo = normalizarCep(cep);
+    setValue('cep', cepLimpo, { shouldValidate: true });
+    setErroCep('');
+    if (cepLimpo.length !== 8) return;
+
+    setBuscandoCep(true);
+    const resultado = await buscarEnderecoPorCep(cepLimpo);
+    setBuscandoCep(false);
+
+    if (resultado.status !== 'ok') {
+      setErroCep(resultado.mensagem || 'CEP nao encontrado.');
+      return;
+    }
+
+    const { logradouro, bairro, cidade, estado } = resultado.endereco;
+    setValue('logradouro', `${logradouro}${bairro ? `, ${bairro}` : ''}${cidade || estado ? ` - ${cidade}/${estado}` : ''}`.trim());
+  };
+
   const onSubmit = async (dados) => {
     setLoading(true);
     setErro('');
 
-    const materiais = [];
-    if (dados.materiais?.papel) materiais.push('Papel');
-    if (dados.materiais?.plastico) materiais.push('Plástico');
-    if (dados.materiais?.vidro) materiais.push('Vidro');
-    if (dados.materiais?.metal) materiais.push('Metal');
-    if (dados.materiais?.eletronico) materiais.push('Eletrônico');
-    if (dados.materiais?.organico) materiais.push('Orgânico');
+    const materiais = materiaisSelecionadosParaTexto(dados.materiais);
 
-    if (materiais.length === 0) {
+
+    if (!materiais) {
       setErro('Selecione pelo menos um tipo de material.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       setLoading(false);
@@ -77,9 +138,10 @@ function CadastrarPonto() {
     }
 
     try {
-      await apiService.criarPonto({
+      const resposta = await apiService.criarPonto({
         nome: dados.nome,
-        cep: dados.cep.replace(/\D/g, ''),
+        cnpj: normalizarCnpj(dados.cnpj),
+        cep: normalizarCep(dados.cep),
         numero: dados.numero,
         complemento: dados.complemento || '',
         logradouro: dados.logradouro || '',
@@ -88,10 +150,11 @@ function CadastrarPonto() {
           ? (dados.emailPonto || '')
           : (usuario?.dados?.email || ''),
         horaFuncionamento: dados.horaFuncionamento,
-        material: materiais.join(', '),
+        material: materiais,
         descricao: dados.descricao || '',
         senha: dados.senha || null,
       });
+      setMensagemSucesso(resposta?.message || 'Ponto cadastrado com sucesso.');
       setSucesso(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
       reset();
@@ -157,7 +220,10 @@ function CadastrarPonto() {
           <h2 className="fw-bold text-success mb-3">
             {usuario?.dados?.nivelAcesso === 'ADMIN' ? 'Ponto cadastrado!' : 'Ponto enviado para análise!'}
           </h2>
-          <p className="text-muted mb-2">
+          <p className="text-muted mb-2" hidden={!mensagemSucesso}>
+            {mensagemSucesso}
+          </p>
+          <p className="text-muted mb-2" hidden={!!mensagemSucesso}>
             {usuario?.dados?.nivelAcesso === 'ADMIN'
               ? 'O ponto foi cadastrado e já está ativo no site.'
               : <>Seu ponto de coleta foi cadastrado com sucesso e está <strong>aguardando aprovação</strong> de um administrador.</>}
@@ -182,6 +248,15 @@ function CadastrarPonto() {
 
   return (
     <div className="page-content" style={{paddingBottom: '2rem'}}>
+      <style>{`
+        .form-floating > .form-control::placeholder {
+          color: transparent;
+        }
+        .form-floating > .form-control:focus::placeholder {
+          color: #9ca3af;
+          opacity: 1;
+        }
+      `}</style>
       <div style={{background: 'rgba(255,255,255,0.78)', backdropFilter: 'blur(12px)', borderRadius: '24px', border: '2px solid rgba(255,255,255,0.6)', boxShadow: '6px 6px 0px rgba(0,0,0,0.12), 0 8px 32px rgba(0,0,0,0.08)', overflow: 'hidden', maxWidth: '800px', margin: '0 auto'}}>
 
         <div style={{background: 'linear-gradient(135deg, #10b981, #059669)', padding: '2rem', textAlign: 'center'}}>
@@ -223,15 +298,34 @@ function CadastrarPonto() {
             </div>
 
             {/* CEP + Número */}
+            <div className="form-floating mb-3">
+              <input type="text" className={`form-control ${errors.cnpj ? 'is-invalid' : ''}`}
+                id="cnpj" placeholder="Ex: 12.345.678/0001-90" maxLength="18" style={inputStyle}
+                {...register('cnpj', {
+                  required: 'CNPJ e obrigatorio',
+                  validate: value => cnpjValido(value) || 'Informe um CNPJ valido',
+                })}
+                onChange={e => setValue('cnpj', formatarCnpj(e.target.value), { shouldValidate: true })} />
+              <label htmlFor="cnpj"><i className="bi bi-building-check me-2"></i>CNPJ</label>
+              {errors.cnpj && <div className="invalid-feedback">{errors.cnpj.message}</div>}
+              <small className="text-muted">Usado para verificar automaticamente o ponto.</small>
+            </div>
+
             <div className="row g-3 mb-3">
               <div className="col-md-4">
                 <div className="form-floating">
                   <input type="text" className={`form-control ${errors.cep ? 'is-invalid' : ''}`}
-                    id="cep" placeholder="00000-000" maxLength="9" style={inputStyle}
-                    {...register('cep', { required: 'CEP é obrigatório' })}
-                    onBlur={e => buscarCep(e.target.value, setValue)} />
+  id="cep" placeholder="Ex: 12345-678" maxLength="9" style={inputStyle}
+  {...register('cep', { required: 'CEP é obrigatório' })}
+  onChange={e => {
+    const mascarado = aplicarMascaraCep(e.target.value);
+    setValue('cep', mascarado, { shouldValidate: false });
+  }}
+  onBlur={e => preencherEnderecoPorCep(e.target.value)} />
                   <label htmlFor="cep"><i className="bi bi-mailbox me-2"></i>CEP</label>
                   {errors.cep && <div className="invalid-feedback">{errors.cep.message}</div>}
+                  {buscandoCep && <small className="text-success">Buscando endereco...</small>}
+                  {erroCep && <small className="text-danger">{erroCep}</small>}
                 </div>
               </div>
               <div className="col-md-4">
@@ -268,14 +362,7 @@ function CadastrarPonto() {
                 <i className="bi bi-recycle me-2 text-success"></i>Materiais Aceitos <span className="text-danger">*</span>
               </label>
               <div className="row g-2">
-                {[
-                  { id: 'papel', label: 'Papel', color: '#4f7da8', icon: 'paper' },
-                  { id: 'plastico', label: 'Plástico', color: '#b86a64', icon: 'plastic' },
-                  { id: 'vidro', label: 'Vidro', color: '#3f8f6b', icon: 'glass' },
-                  { id: 'metal', label: 'Metal', color: '#b88a3d', icon: 'metal' },
-                  { id: 'eletronico', label: 'Eletrônico', color: '#7c6aa8', icon: 'electronic' },
-                  { id: 'organico', label: 'Orgânico', color: '#6b9448', icon: 'organic' },
-                ].map(m => (
+                {MATERIAIS_ACEITOS.map(m => (
                   <div key={m.id} className="col-md-4 col-6">
                     <div className="form-check material-choice p-3 rounded-3" style={{background: '#f9fafb', border: '2px solid #e5e7eb', transition: 'all 0.2s'}}>
                       <input className="form-check-input" type="checkbox" id={m.id}
@@ -294,18 +381,20 @@ function CadastrarPonto() {
             <div className="row g-3 mb-3">
               <div className="col-md-6">
                 <div className="form-floating">
-                  <input type="text" className={`form-control ${errors.horaFuncionamento ? 'is-invalid' : ''}`}
-                    id="horaFuncionamento" placeholder="Ex: 08:00 às 18:00" maxLength="100" style={inputStyle}
-                    {...register('horaFuncionamento', { required: 'Horário é obrigatório' })} />
+                                    <input type="text" className={`form-control ${errors.horaFuncionamento ? 'is-invalid' : ''}`}
+                    id="horaFuncionamento" placeholder="Ex: 08:00 às 18:00" maxLength="14" style={inputStyle}
+                    {...register('horaFuncionamento', { required: 'Horário é obrigatório' })}
+                    onChange={e => setValue('horaFuncionamento', aplicarMascaraHorario(e.target.value))} />
                   <label htmlFor="horaFuncionamento"><i className="bi bi-clock me-2"></i>Horário de Funcionamento</label>
                   {errors.horaFuncionamento && <div className="invalid-feedback">{errors.horaFuncionamento.message}</div>}
                 </div>
               </div>
               <div className="col-md-6">
                 <div className="form-floating">
-                  <input type="tel" className="form-control" id="telefone"
-                    placeholder="(00) 00000-0000" maxLength="20" style={inputStyle}
-                    {...register('telefone')} />
+                  <input type="text" className="form-control" id="telefone"
+  placeholder="Ex: (12) 34567-8910" maxLength="16" style={inputStyle}
+  {...register('telefone')}
+  onChange={e => setValue('telefone', aplicarMascaraTelefone(e.target.value))} />
                   <label htmlFor="telefone"><i className="bi bi-telephone me-2"></i>Telefone (opcional)</label>
                 </div>
               </div>

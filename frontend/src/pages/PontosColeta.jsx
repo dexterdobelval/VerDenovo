@@ -2,15 +2,14 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { apiService } from '../services/api';
 import Icon from '../components/Icon';
+import { MATERIAIS_ACEITOS, normalizarMateriais } from '../utils/materiais';
 
-const materialConfig = {
-  'Papel':      { icon: 'paper',      color: '#4f7da8' },
-  'Plástico':   { icon: 'plastic',    color: '#b86a64' },
-  'Vidro':      { icon: 'glass',      color: '#3f8f6b' },
-  'Metal':      { icon: 'metal',      color: '#b88a3d' },
-  'Eletrônico': { icon: 'electronic', color: '#7c6aa8' },
-  'Orgânico':   { icon: 'organic',    color: '#6b9448' },
-};
+const materialConfig = Object.fromEntries(
+  MATERIAIS_ACEITOS.map(material => [
+    material.label,
+    { id: material.id, icon: material.icon, color: material.color }
+  ])
+);
 
 const pastel = {
   'Papel':      { bg: '#dbeafe', activeBg: '#2563eb', border: '#93c5fd', activeText: '#fff', text: '#1d4ed8' },
@@ -21,18 +20,10 @@ const pastel = {
   'Orgânico':   { bg: '#ecfccb', activeBg: '#65a30d', border: '#bef264', activeText: '#fff', text: '#3f6212' },
 };
 
-const normalizarMateriais = (material) => {
-  if (!material) return ['Não informado'];
-  if (Array.isArray(material)) return material.filter(Boolean);
-  if (typeof material === 'object') {
-    return Object.entries(material)
-      .filter(([, ativo]) => Boolean(ativo))
-      .map(([nome]) => nome.charAt(0).toUpperCase() + nome.slice(1));
-  }
-  return String(material).split(',').map(item => item.trim()).filter(Boolean);
-};
 
 const textoOuPadrao = (valor, padrao = 'Não informado') => valor || padrao;
+
+const pontoVerificado = (ponto) => ponto?.statusVerificacao === 'VERIFICADO';
 
 function FilterChip({ nome, cfg, ativo, onClick }) {
   const p = pastel[nome] || { bg: '#f3f4f6', activeBg: '#374151', border: '#d1d5db', activeText: '#fff', text: '#374151' };
@@ -87,7 +78,6 @@ function SearchInput({ busca, setBusca }) {
 }
 
 function PontoCard({ ponto, onClick }) {
-  const cfg_mat = (mat) => materialConfig[mat] || { color: '#6b7280', icon: 'recycle' };
   const materiais = normalizarMateriais(ponto.material);
   const enderecoCurto = ponto.logradouro
     ? `${ponto.logradouro}${ponto.numero ? `, Nº ${ponto.numero}` : ''}`
@@ -111,10 +101,18 @@ function PontoCard({ ponto, onClick }) {
         <div className="point-card-content">
           <div className="point-card-heading">
             <div>
-              <span className="point-status">
-                <i className="bi bi-circle-fill" />
-                Ativo
-              </span>
+              <div className="d-flex gap-2 flex-wrap mb-1">
+                <span className="point-status">
+                  <i className="bi bi-circle-fill" />
+                  Ativo
+                </span>
+                {pontoVerificado(ponto) && (
+                  <span className="point-status" style={{ background: '#ecfdf5', color: '#047857', borderColor: '#a7f3d0' }}>
+                    <i className="bi bi-patch-check-fill" />
+                    Verificado
+                  </span>
+                )}
+              </div>
               <h3>{textoOuPadrao(ponto.nome, 'Ponto de coleta')}</h3>
             </div>
           </div>
@@ -141,10 +139,10 @@ function PontoCard({ ponto, onClick }) {
       <div className="point-card-footer">
         <div className="point-materials">
           {materiais.slice(0, 4).map((mat) => {
-              const c = cfg_mat(mat);
+              const c = materialConfig[mat.label] || { color: mat.color, icon: mat.icon };
               return (
-                <span key={mat} className="material-tag" style={{ color: c.color, background: `${c.color}18`, border: `1px solid ${c.color}35` }}>
-                  <Icon name={c.icon} size={13} />{mat}
+                <span key={mat.id || mat.label} className="material-tag" style={{ color: c.color, background: `${c.color}18`, border: `1px solid ${c.color}35` }}>
+                  <Icon name={c.icon} size={13} />{mat.label}
                 </span>
               );
             })}
@@ -232,30 +230,6 @@ function LocationField({ label, icon, value }) {
   );
 }
 
-function MapsButton({ onClick }) {
-  const [hovered, setHovered] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-        padding: '12px', borderRadius: '14px', fontSize: '0.88rem', fontWeight: 700,
-        border: 'none', cursor: 'pointer', letterSpacing: '0.01em',
-        background: hovered ? 'linear-gradient(135deg, #047857, #059669)' : 'linear-gradient(135deg, #059669, #10b981)',
-        color: 'white',
-        boxShadow: hovered ? '0 8px 24px rgba(5,150,105,0.4)' : '0 3px 10px rgba(5,150,105,0.2)',
-        transform: hovered ? 'translateY(-2px)' : 'none',
-        transition: 'all 0.2s ease',
-      }}>
-      <i className="bi bi-map-fill" style={{ fontSize: '1rem' }}></i>
-      Abrir no Google Maps
-    </button>
-  );
-}
-
 function PontosColeta() {
   const [pontos, setPontos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -288,28 +262,31 @@ function PontosColeta() {
     }
   };
 
-  const toggleMaterial = (mat) => {
+  const toggleMaterial = (materialId) => {
     setFiltroMateriais(prev =>
-      prev.includes(mat) ? prev.filter(m => m !== mat) : [...prev, mat]
+      prev.includes(materialId) ? prev.filter(m => m !== materialId) : [...prev, materialId]
     );
   };
 
   const pontosFiltrados = useMemo(() => {
     return pontos.filter(p => {
       const termoBusca = busca.toLowerCase();
-      const materiais = normalizarMateriais(p.material);
+      const materialIds = normalizarMateriais(p.material).map(material => material.id);
       const matchBusca = !busca ||
         p.nome?.toLowerCase().includes(termoBusca) ||
         p.cep?.includes(termoBusca) ||
         p.logradouro?.toLowerCase().includes(termoBusca) ||
         p.numero?.toLowerCase().includes(termoBusca);
       const matchMaterial = filtroMateriais.length === 0 ||
-        filtroMateriais.every(m => materiais.includes(m));
+        filtroMateriais.every(m => materialIds.includes(m));
       return matchBusca && matchMaterial;
     });
   }, [pontos, busca, filtroMateriais]);
 
-  const formatarMateriais = (material) => normalizarMateriais(material).join(', ');
+  const formatarMateriais = (material) => {
+    const materiais = normalizarMateriais(material);
+    return materiais.length ? materiais.map(item => item.label).join(', ') : 'Não informado';
+  };
 
   const abrirMaps = (ponto) => {
     const query = encodeURIComponent(`${ponto?.logradouro || ''} ${ponto?.numero || ''} ${ponto?.cep || ''}`.trim() || ponto?.nome || 'ponto de coleta');
@@ -370,10 +347,11 @@ function PontosColeta() {
         <div className="points-filter-row">
           <span className="points-filter-label">Materiais</span>
           <div className="points-filter-chips">
-            {Object.entries(materialConfig).map(([nome, cfg]) => {
-              const ativo = filtroMateriais.includes(nome);
+            {MATERIAIS_ACEITOS.map((material) => {
+              const cfg = materialConfig[material.label];
+              const ativo = filtroMateriais.includes(material.id);
               return (
-                <FilterChip key={nome} nome={nome} cfg={cfg} ativo={ativo} onClick={() => toggleMaterial(nome)} />
+                <FilterChip key={material.id} nome={material.label} cfg={cfg} ativo={ativo} onClick={() => toggleMaterial(material.id)} />
               );
             })}
           </div>
@@ -461,10 +439,10 @@ function PontosColeta() {
             style={{ backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 1050, backdropFilter: 'blur(8px)' }}
             onClick={e => e.target === e.currentTarget && setPontoSelecionado(null)}>
             <div className="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" style={{ margin: '1.5rem auto' }}>
-              <div className="modal-content modal-pontos-content border-0" style={{ borderRadius: '28px', overflow: 'hidden', boxShadow: '8px 8px 0px rgba(0,0,0,0.15), 0 32px 80px rgba(0,0,0,0.20)', border: '2px solid rgba(255,255,255,0.6)' }}>
+              <div className="modal-content modal-pontos-content border-0" style={{ borderRadius: '28px', overflow: 'hidden', boxShadow: '8px 8px 0px rgba(0,0,0,0.15), 0 32px 80px rgba(0,0,0,0.20)', border: '2px solid rgba(255,255,255,0.6)', display: 'flex', flexDirection: 'column', maxHeight: '85vh' }}>
 
               {/* Header */}
-              <div style={{ background: 'linear-gradient(135deg, #052e16 0%, #064e3b 50%, #065f46 100%)', padding: '2.25rem 2rem 2rem', boxShadow: '0 4px 20px rgba(0,0,0,0.15)' }}>
+              <div style={{ background: 'linear-gradient(135deg, #052e16 0%, #064e3b 50%, #065f46 100%)', padding: '2.25rem 2rem 2rem', boxShadow: '0 4px 20px rgba(0,0,0,0.15)', flexShrink: 0 }}>
                 <div className="d-flex align-items-center gap-3">
                   <div className="d-flex align-items-center justify-content-center flex-shrink-0"
                     style={{ width: '64px', height: '64px', borderRadius: '20px', background: 'rgba(255,255,255,0.12)', border: '1.5px solid rgba(255,255,255,0.2)', backdropFilter: 'blur(10px)' }}>
@@ -496,10 +474,16 @@ function PontosColeta() {
                 </div>
               </div>
 
+              {/* Scrollable middle area: stats bar + body */}
+              <div style={{ overflowY: 'auto', flex: '1 1 auto', minHeight: 0 }}>
+
               {/* Stats bar */}
-              <div className="modal-pontos-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', borderBottom: '1px solid #f0f0f0', background: '#f8fafc', padding: '1.25rem 1.5rem', gap: '0.75rem' }}>
+              <div className="modal-pontos-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', borderBottom: '1px solid #f0f0f0', background: '#f8fafc', padding: '1.25rem 1.5rem', gap: '0.75rem' }}>
                 {[
                   { label: 'Status',    value: 'Ativo',                                                                   icon: 'bi-check-circle-fill', color: '#059669', bg: '#f0fdf4', border: '#bbf7d0' },
+                  ...(pontoVerificado(pontoSelecionado)
+                    ? [{ label: 'Verificacao', value: 'Verificado', icon: 'bi-patch-check-fill', color: '#047857', bg: '#ecfdf5', border: '#a7f3d0' }]
+                    : []),
                   { label: 'Horário',   value: textoOuPadrao(pontoSelecionado.horaFuncionamento, 'Não informado'),        icon: 'bi-clock-fill',        color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe' },
                   { label: 'Contato',   value: textoOuPadrao(pontoSelecionado.telefone),                                  icon: 'bi-telephone-fill',    color: '#7c3aed', bg: '#faf5ff', border: '#ddd6fe' },
                   { label: 'Materiais', value: `${formatarMateriais(pontoSelecionado.material).split(', ').length} tipos`, icon: 'bi-recycle',           color: '#d97706', bg: '#fffbeb', border: '#fde68a' },
@@ -535,7 +519,7 @@ function PontosColeta() {
                       <h6 style={{ color: '#0f172a', fontWeight: 700, fontSize: '0.9rem', letterSpacing: '-0.01em', margin: 0 }}>Localização</h6>
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                       <LocationField
                         label="Endereço"
                         icon="bi-signpost-2-fill"
@@ -551,8 +535,6 @@ function PontosColeta() {
                         />
                       )}
                     </div>
-
-                    <MapsButton onClick={() => abrirMaps(pontoSelecionado)} />
                   </div>
 
                   {/* Materiais */}
@@ -613,16 +595,10 @@ function PontosColeta() {
                 </div>
               </div>
 
+              </div>{/* end scrollable middle area */}
+
               {/* Footer */}
-              <div style={{ padding: '0 2rem 2rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <ModalButton
-                  onClick={() => pontoSelecionado.telefone && window.open(`tel:${pontoSelecionado.telefone}`)}
-                  disabled={!pontoSelecionado.telefone}
-                  variant="outline"
-                  icon="bi-telephone-fill"
-                  label="Ligar"
-                  style={{ flex: 1, minWidth: '100px' }}
-                />
+              <div style={{ padding: '1.25rem 2rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', flexShrink: 0, borderTop: '1px solid #f0f0f0' }}>
                 <ModalButton
                   onClick={() => abrirMaps(pontoSelecionado)}
                   variant="primary"
